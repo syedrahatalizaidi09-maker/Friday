@@ -36,6 +36,26 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("echo_guard", true)
         set(v) = sp.edit().putBoolean("echo_guard", v).apply()
 
+    /** Conversation language: "mixed" (Urdu + English), "urdu" or "english" */
+    var language: String
+        get() = sp.getString("language", "mixed") ?: "mixed"
+        set(v) = sp.edit().putString("language", v).apply()
+
+    /** English coaching: "off", "light" (only important mistakes, mostly after the conversation) or "active" */
+    var coaching: String
+        get() = sp.getString("coaching", "light") ?: "light"
+        set(v) = sp.edit().putString("coaching", v).apply()
+
+    /** Tell the user who is calling (needs phone permissions) */
+    var callerAnnounce: Boolean
+        get() = sp.getBoolean("caller_announce", false)
+        set(v) = sp.edit().putBoolean("caller_announce", v).apply()
+
+    /** Optional photo used as Friday's picture (path inside app storage) */
+    var avatarPath: String
+        get() = sp.getString("avatar", "") ?: ""
+        set(v) = sp.edit().putString("avatar", v).apply()
+
     var showCaptions: Boolean
         get() = sp.getBoolean("captions", true)
         set(v) = sp.edit().putBoolean("captions", v).apply()

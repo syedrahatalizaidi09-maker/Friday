@@ -103,6 +103,7 @@ fun ProgressScreen(onBack: () -> Unit) {
                     Text("• ${v.word} — ${v.meaning}", color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp))
                 }
             }
+            ExportBar("English progress report") { progressMarkdown(p) }
             SectionCard("History") {
                 p.sessions.take(20).forEach { s ->
                     Column(Modifier.padding(vertical = 5.dp)) {
@@ -152,4 +153,30 @@ fun streak(p: Profile): Int {
         if (d == expected) { n++; expected-- } else if (d < expected) break
     }
     return n
+}
+
+fun progressMarkdown(p: Profile): String = buildString {
+    val fmt = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH)
+    append("# English progress report\n")
+    append("- Sessions: ${p.sessions.size}\n- Total minutes: ${p.sessions.sumOf { it.minutes }}\n- Level: ${p.level.ifBlank { "—" }}\n\n")
+    val scored = p.sessions.filter { it.scores != null }
+    if (scored.isNotEmpty()) {
+        append("## Scores over time\n")
+        scored.take(15).forEach { s ->
+            val c = s.scores!!
+            append("- ${fmt.format(Date(s.date))}: grammar ${c.grammar}, vocabulary ${c.vocabulary}, fluency ${c.fluency}, pronunciation ${c.pronunciation} (avg ${c.average})\n")
+        }
+        if (scored.size >= 2) {
+            val now = scored.first().scores!!.average; val before = scored.last().scores!!.average
+            append("\nChange since first scored session: ${if (now >= before) "+" else ""}${now - before} points\n")
+        }
+        append("\n")
+    }
+    if (p.weakAreas.isNotEmpty()) append("## Working on\n" + p.weakAreas.joinToString("\n") { "- $it" } + "\n\n")
+    if (p.mistakes.isNotEmpty()) {
+        append("## Repeated / recent mistakes\n")
+        p.mistakes.take(25).forEach { append("- \"${it.said}\" → \"${it.correct}\"" + (if (it.tip.isNotBlank()) " (${it.tip})" else "") + "\n") }
+        append("\n")
+    }
+    if (p.vocab.isNotEmpty()) append("## Words learned\n" + p.vocab.take(60).joinToString("\n") { "- ${it.word}: ${it.meaning}" } + "\n")
 }

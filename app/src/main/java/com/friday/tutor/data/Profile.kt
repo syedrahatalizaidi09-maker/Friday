@@ -5,7 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-data class Mistake(val said: String, val correct: String, val type: String, val tip: String, val date: Long)
+data class Mistake(val said: String, val correct: String, val type: String, val tip: String, val date: Long,
+                   val wrong: String = "", val avoid: String = "")
 data class VocabItem(val word: String, val meaning: String, val example: String, val date: Long)
 data class PronItem(val word: String, val tip: String)
 data class Scores(val grammar: Int, val vocabulary: Int, val fluency: Int, val pronunciation: Int) {
@@ -32,6 +33,9 @@ data class Profile(
 /** One post-session report from the AI. */
 data class Report(
     val summary: String,
+    val title: String = "",
+    val memoriesSaved: List<String> = emptyList(),
+    val sessionId: String = "",
     val scores: Scores?,
     val mistakes: List<Mistake>,
     val vocab: List<VocabItem>,
@@ -106,7 +110,8 @@ object ProfileStore {
             val o = a.optJSONObject(i) ?: return@mapNotNull null
             val said = o.optString("said"); val correct = o.optString("correct")
             if (said.isBlank() || correct.isBlank()) null
-            else Mistake(said, correct, o.optString("type"), o.optString("tip"), o.optLong("date", date))
+            else Mistake(said, correct, o.optString("type"), o.optString("tip"), o.optLong("date", date),
+                o.optString("wrong"), o.optString("avoid"))
         }
 
     fun vocabFrom(a: JSONArray?, date: Long = 0): List<VocabItem> =
@@ -130,7 +135,7 @@ object ProfileStore {
         put("mistakes", JSONArray().apply {
             p.mistakes.forEach {
                 put(JSONObject().put("said", it.said).put("correct", it.correct).put("type", it.type)
-                    .put("tip", it.tip).put("date", it.date))
+                    .put("tip", it.tip).put("date", it.date).put("wrong", it.wrong).put("avoid", it.avoid))
             }
         })
         put("vocab", JSONArray().apply {

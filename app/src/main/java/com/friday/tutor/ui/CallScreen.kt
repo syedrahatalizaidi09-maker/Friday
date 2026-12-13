@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.friday.tutor.data.Prefs
+import com.friday.tutor.live.AudioRoute
 import com.friday.tutor.live.CallSession
 import com.friday.tutor.live.CallStatus
 import kotlinx.coroutines.delay
@@ -60,6 +61,16 @@ fun CallScreen(session: CallSession, prefs: Prefs, onHangUp: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) { now = System.currentTimeMillis(); delay(1000) }
     }
+    // Friday said goodbye (end_call tool): hang up once she has finished speaking
+    LaunchedEffect(ui.endRequested) {
+        if (ui.endRequested) {
+            delay(800)
+            var quiet = 0
+            while (quiet < 6) { delay(200); if (session.fridaySpeaking) quiet = 0 else quiet++ }
+            onHangUp()
+        }
+    }
+    var showRoutes by remember { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -67,8 +78,9 @@ fun CallScreen(session: CallSession, prefs: Prefs, onHangUp: () -> Unit) {
             .background(Brush.verticalGradient(listOf(Color(0xFF3B2280), Bg2, Bg)))
     ) {
         // Friday
-        FridayAvatar(
+        FridayFace(
             Modifier.fillMaxSize().padding(top = 60.dp, bottom = 170.dp),
+            prefs.avatarPath,
             talkLevel = { session.fridayLevel },
             listenLevel = { session.userLevel },
         )
@@ -86,8 +98,15 @@ fun CallScreen(session: CallSession, prefs: Prefs, onHangUp: () -> Unit) {
                     CallStatus.ERROR -> "Call failed"
                 }
                 Text(status, color = if (ui.status == CallStatus.LIVE) Green else TextDim, fontSize = 15.sp)
+                Text((if (ui.muted) "🔇 Mic off" else "🎙️ Mic on") + "  ·  ${ui.route.icon} ${ui.route.label}",
+                    color = TextDim, fontSize = 12.sp)
                 if (ui.note.isNotBlank()) Text(ui.note, color = Amber, fontSize = 11.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 24.dp))
+                if (ui.phoneBanner.isNotBlank()) Text(ui.phoneBanner, color = Bg, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(Amber)
+                        .padding(horizontal = 14.dp, vertical = 6.dp))
+                if (ui.lastAction.isNotBlank()) Text(ui.lastAction, color = Green, fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp))
             }
 
             Spacer(Modifier.weight(1f))
@@ -124,8 +143,8 @@ fun CallScreen(session: CallSession, prefs: Prefs, onHangUp: () -> Unit) {
                 }
                 if (session.video) {
                     RoundButton(if (cameraOn) "📷" else "🚫", if (cameraOn) "Camera" else "Camera off", !cameraOn) { cameraOn = !cameraOn }
-                    RoundButton("🔄", "Flip", false) { front = !front }
                 }
+                RoundButton(ui.route.icon, ui.route.label, ui.route != AudioRoute.SPEAKER) { showRoutes = true }
                 RoundButton("💬", "Captions", !captions) {
                     captions = !captions
                     prefs.showCaptions = captions
@@ -153,6 +172,30 @@ fun CallScreen(session: CallSession, prefs: Prefs, onHangUp: () -> Unit) {
                     .clickable { front = !front }
             ) {
                 CameraFeed(Modifier.fillMaxSize(), front) { jpeg -> session.sendFrame(jpeg) }
+            }
+        }
+
+        if (showRoutes) {
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { showRoutes = false },
+                contentAlignment = Alignment.BottomCenter) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(20.dp)).background(Card).padding(12.dp)
+                ) {
+                    Text("Audio output", color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+                    ui.routes.ifEmpty { listOf(AudioRoute.SPEAKER, AudioRoute.EARPIECE) }.forEach { r ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(if (r == ui.route) CardBorder else Color.Transparent)
+                                .clickable { session.selectRoute(r); showRoutes = false }
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(r.icon, fontSize = 22.sp)
+                            Text("  " + r.label, color = TextMain, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                            if (r == ui.route) Text("✓", color = Green, fontSize = 18.sp)
+                        }
+                    }
+                }
             }
         }
 

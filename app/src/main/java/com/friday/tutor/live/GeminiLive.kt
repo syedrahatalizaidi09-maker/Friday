@@ -21,6 +21,7 @@ interface LiveListener {
     fun onTurnComplete() {}
     fun onResumeHandle(handle: String) {}
     fun onGoAway() {}
+    fun onToolCall(id: String, name: String, args: JSONObject) {}
     fun onClosed(code: Int, reason: String, error: Throwable?) {}
 }
 
@@ -31,6 +32,7 @@ data class LiveConfig(
     val systemPrompt: String,
     val search: Boolean,
     val resumeHandle: String? = null,
+    val functions: JSONArray? = null,
 )
 
 /** Raw WebSocket client for the Gemini Live API (BidiGenerateContent). */
@@ -77,9 +79,10 @@ class GeminiLive(private val cfg: LiveConfig, private val listener: LiveListener
                 JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", cfg.voice)))))
         setup.put("systemInstruction", JSONObject().put("parts",
             JSONArray().put(JSONObject().put("text", cfg.systemPrompt))))
-        if (cfg.search) {
-            setup.put("tools", JSONArray().put(JSONObject().put("googleSearch", JSONObject())))
-        }
+        val tools = JSONArray()
+        if (cfg.search) tools.put(JSONObject().put("googleSearch", JSONObject()))
+        if (cfg.functions != null && cfg.functions.length() > 0) tools.put(JSONObject().put("functionDeclarations", cfg.functions))
+        if (tools.length() > 0) setup.put("tools", tools)
         setup.put("inputAudioTranscription", JSONObject())
         setup.put("outputAudioTranscription", JSONObject())
         setup.put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
@@ -115,6 +118,13 @@ class GeminiLive(private val cfg: LiveConfig, private val listener: LiveListener
             if (u.optBoolean("resumable", true) && h.isNotBlank()) listener.onResumeHandle(h)
         }
         if (msg.has("goAway")) listener.onGoAway()
+
+        msg.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
+            for (i in 0 until calls.length()) {
+                val c = calls.optJSONObject(i) ?: continue
+                listener.onToolCall(c.optString("id"), c.optString("name"), c.optJSONObject("args") ?: JSONObject())
+            }
+        }
     }
 
     fun sendAudio(pcm16k: ByteArray, len: Int) {
@@ -133,6 +143,12 @@ class GeminiLive(private val cfg: LiveConfig, private val listener: LiveListener
             .put("turns", JSONArray().put(JSONObject().put("role", "user")
                 .put("parts", JSONArray().put(JSONObject().put("text", text)))))
             .put("turnComplete", true))
+        ws?.send(msg.toString())
+    }
+
+    fun sendToolResponse(id: String, name: String, response: JSONObject) {
+        val msg = JSONObject().put("toolResponse", JSONObject().put("functionResponses",
+            JSONArray().put(JSONObject().put("id", id).put("name", name).put("response", response))))
         ws?.send(msg.toString())
     }
 

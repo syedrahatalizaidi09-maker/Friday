@@ -33,9 +33,11 @@ data class ReportState(val loading: Boolean, val report: Report? = null, val err
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReportScreen(state: ReportState, onPractice: () -> Unit, onDone: () -> Unit) {
+fun ReportScreen(state: ReportState, onPractice: () -> Unit, onDone: () -> Unit, onTranscript: (() -> Unit)? = null) {
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        TopBar("Your feedback", onDone)
+        TopBar("Session report", onDone) {
+            if (onTranscript != null) androidx.compose.material3.TextButton(onClick = onTranscript) { Text("Transcript") }
+        }
         if (state.loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -50,7 +52,7 @@ fun ReportScreen(state: ReportState, onPractice: () -> Unit, onDone: () -> Unit)
         if (r == null) {
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
-                Text(state.error.ifBlank { "The conversation was too short for feedback. Talk a little longer next time! 😊" },
+                Text(state.error.ifBlank { "The conversation was too short for a report. Talk a little longer next time! 😊" },
                     color = TextMain, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = onDone, colors = ButtonDefaults.buttonColors(containerColor = Pink)) { Text("OK", color = Bg) }
@@ -58,9 +60,12 @@ fun ReportScreen(state: ReportState, onPractice: () -> Unit, onDone: () -> Unit)
             return@Column
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            SectionCard("Summary") {
+            SectionCard(r.title.ifBlank { "Summary" }) {
                 Text(r.summary, color = TextMain, fontSize = 14.sp)
                 if (state.minutes > 0) Text("⏱ ${state.minutes} min", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (r.memoriesSaved.isNotEmpty()) SectionCard("🧠 Friday will remember") {
+                r.memoriesSaved.forEach { Text("• $it", color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }
             }
             r.scores?.let { s ->
                 SectionCard("Scores") {
@@ -74,8 +79,10 @@ fun ReportScreen(state: ReportState, onPractice: () -> Unit, onDone: () -> Unit)
                 r.mistakes.forEach { m ->
                     Column(Modifier.padding(vertical = 6.dp)) {
                         Text("❌ ${m.said}", color = Red, fontSize = 14.sp)
+                        if (m.wrong.isNotBlank()) Text("Problem: ${m.wrong}", color = TextDim, fontSize = 12.sp)
                         Text("✅ ${m.correct}", color = Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         if (m.tip.isNotBlank()) Text("💡 ${m.tip}", color = TextDim, fontSize = 12.sp)
+                        if (m.avoid.isNotBlank()) Text("🛡 ${m.avoid}", color = TextDim, fontSize = 12.sp)
                     }
                 }
             }
@@ -95,6 +102,8 @@ fun ReportScreen(state: ReportState, onPractice: () -> Unit, onDone: () -> Unit)
                 FlowRow { r.weakAreas.forEach { Chip(it, Amber) } }
                 if (r.nextFocus.isNotBlank()) Text("🎯 ${r.nextFocus}", color = TextMain, fontSize = 13.sp)
             }
+            Text("Download this report", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+            ExportBar("Friday report " + java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.ENGLISH).format(java.util.Date())) { reportMarkdown(r) }
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (r.practice.isNotEmpty()) {
                     Button(onClick = onPractice, modifier = Modifier.weight(1f),
@@ -104,4 +113,30 @@ fun ReportScreen(state: ReportState, onPractice: () -> Unit, onDone: () -> Unit)
             }
         }
     }
+}
+
+/** Report as markdown (for PDF / Word export). */
+fun reportMarkdown(r: Report): String = buildString {
+    if (r.title.isNotBlank()) append("# ${r.title}\n")
+    append("## Summary\n${r.summary}\n\n")
+    r.scores?.let {
+        append("## Scores\n- Grammar: ${it.grammar}/10\n- Vocabulary: ${it.vocabulary}/10\n- Fluency: ${it.fluency}/10\n- Pronunciation: ${it.pronunciation}/10\n\n")
+    }
+    if (r.mistakes.isNotEmpty()) {
+        append("## Corrections\n")
+        r.mistakes.forEach { m ->
+            append("- You said: \"${m.said}\"\n")
+            if (m.wrong.isNotBlank()) append("- Problem: ${m.wrong}\n")
+            append("- Correct: \"${m.correct}\"\n")
+            if (m.tip.isNotBlank()) append("- Why: ${m.tip}\n")
+            if (m.avoid.isNotBlank()) append("- How to avoid: ${m.avoid}\n")
+            append("\n")
+        }
+    }
+    if (r.pronunciation.isNotEmpty()) { append("## Pronunciation\n"); r.pronunciation.forEach { append("- ${it.word}: ${it.tip}\n") }; append("\n") }
+    if (r.vocab.isNotEmpty()) { append("## New words\n"); r.vocab.forEach { append("- ${it.word} — ${it.meaning}. Example: ${it.example}\n") }; append("\n") }
+    if (r.weakAreas.isNotEmpty()) append("## Areas to improve\n" + r.weakAreas.joinToString("\n") { "- $it" } + "\n\n")
+    if (r.practice.isNotEmpty()) append("## Practice sentences\n" + r.practice.joinToString("\n") { "- $it" } + "\n\n")
+    if (r.nextFocus.isNotBlank()) append("## Next focus\n${r.nextFocus}\n")
+    if (r.memoriesSaved.isNotEmpty()) append("\n## Remembered\n" + r.memoriesSaved.joinToString("\n") { "- $it" } + "\n")
 }

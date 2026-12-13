@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +54,22 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
     var text by remember { mutableStateOf(prefs.textModel) }
     var search by remember { mutableStateOf(prefs.searchEnabled) }
     var echo by remember { mutableStateOf(prefs.echoGuard) }
+    var language by remember { mutableStateOf(prefs.language) }
+    var coaching by remember { mutableStateOf(prefs.coaching) }
+    var caller by remember { mutableStateOf(prefs.callerAnnounce) }
+    var avatar by remember { mutableStateOf(prefs.avatarPath) }
+    val pickAvatar = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) try {
+            val f = java.io.File(ctx.filesDir, "avatar.jpg")
+            ctx.contentResolver.openInputStream(uri)?.use { inp -> f.outputStream().use { inp.copyTo(it) } }
+            avatar = f.absolutePath + "?" + System.currentTimeMillis()
+        } catch (_: Exception) {}
+    }
+    val phonePerms = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { res -> caller = res.values.any { it } }
 
     fun save() {
         prefs.apiKey = key
@@ -62,6 +79,10 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
         prefs.textModel = text.ifBlank { Prefs.DEFAULT_TEXT_MODEL }
         prefs.searchEnabled = search
         prefs.echoGuard = echo
+        prefs.language = language
+        prefs.coaching = coaching
+        prefs.callerAnnounce = caller
+        prefs.avatarPath = avatar.substringBefore("?")
         val p = ProfileStore.load(ctx)
         if (name.trim() != p.name) ProfileStore.save(ctx, p.copy(name = name.trim()))
         onDone()
@@ -92,6 +113,32 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
                     } catch (_: Exception) {}
                 }) { Text("Get a free key at aistudio.google.com/apikey") }
             }
+            SectionCard("Language") {
+                Row {
+                    Option("Urdu + English", language == "mixed") { language = "mixed" }
+                    Option("Urdu", language == "urdu") { language = "urdu" }
+                    Option("English", language == "english") { language = "english" }
+                }
+                Text("English coaching", color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                Row {
+                    Option("Off", coaching == "off") { coaching = "off" }
+                    Option("Light", coaching == "light") { coaching = "light" }
+                    Option("Active", coaching == "active") { coaching = "active" }
+                }
+                Text("Light = only important mistakes during the talk, the rest in the report. Active = corrects and makes you repeat.",
+                    color = TextDim, fontSize = 12.sp)
+            }
+            SectionCard("Friday's picture") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FridayFace(Modifier.size(90.dp), avatar, talkLevel = { 0f })
+                    Column(Modifier.padding(start = 12.dp)) {
+                        TextButton(onClick = { pickAvatar.launch("image/*") }) { Text("Choose a photo") }
+                        if (avatar.isNotBlank()) TextButton(onClick = { avatar = "" }) { Text("Use animated avatar") }
+                    }
+                }
+                Text("Pick any picture you like for Friday (e.g. an AI-generated portrait). It glows and pulses with her voice during calls.",
+                    color = TextDim, fontSize = 12.sp)
+            }
             SectionCard("Friday's voice") {
                 FlowRow {
                     Prefs.VOICES.forEach { (v, d) -> Option("$v · $d", voice == v) { voice = v } }
@@ -106,6 +153,11 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
             SectionCard("Calls") {
                 Toggle("Live Google Search (up-to-date news & facts)", search) { search = it }
                 Toggle("Echo protection (turn off when using earphones for faster interruptions)", echo) { echo = it }
+                Toggle("Tell me who is calling (incoming phone calls during a Friday call)", caller) { on ->
+                    if (on) phonePerms.launch(arrayOf(android.Manifest.permission.READ_PHONE_STATE,
+                        android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.READ_CONTACTS))
+                    else caller = false
+                }
             }
             SectionCard("AI models (advanced)") {
                 Text("Voice / video call model", color = TextDim, fontSize = 13.sp)

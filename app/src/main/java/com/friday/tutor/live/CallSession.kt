@@ -1,12 +1,13 @@
 package com.friday.tutor.live
 
 import android.content.Context
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.os.Build
 import com.friday.tutor.data.Prefs
 import com.friday.tutor.data.ProfileStore
 import com.friday.tutor.data.Prompts
+import com.friday.tutor.tools.Tools
+import org.json.JSONObject
+import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -22,6 +23,11 @@ data class CallUi(
     val startedAt: Long = 0L,
     val muted: Boolean = false,
     val lines: List<Line> = emptyList(),
+    val routes: List<AudioRoute> = emptyList(),
+    val route: AudioRoute = AudioRoute.SPEAKER,
+    val phoneBanner: String = "",
+    val endRequested: Boolean = false,
+    val lastAction: String = "",
 )
 
 /**
@@ -44,7 +50,12 @@ class CallSession(private val context: Context, val video: Boolean) {
     private var reconnects = 0
     private val lines = mutableListOf<Line>()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var oldMode = AudioManager.MODE_NORMAL
+    private val router = AudioRouter(audioManager) { routes, route -> _ui.update { it.copy(routes = routes, route = route) } }
+    @Volatile private var onPhoneCall = false
+    private val phone = PhoneCallMonitor(context,
+        onRinging = { caller -> onPhoneRinging(caller) },
+        onInCall = { onPhoneOffHook() },
+        onIdle = { onPhoneIdle() })
 
     /** Friday's mouth level 0..1 (for the avatar) */
     val fridayLevel: Float get() = player.level
@@ -54,7 +65,8 @@ class CallSession(private val context: Context, val video: Boolean) {
 
     fun start() {
         _ui.value = CallUi(status = CallStatus.CONNECTING, startedAt = System.currentTimeMillis())
-        routeAudio(true)
+        router.start()
+        phone.start()
         player.start()
         connect()
     }
@@ -66,9 +78,10 @@ class CallSession(private val context: Context, val video: Boolean) {
             apiKey = prefs.apiKey,
             model = prefs.liveModel,
             voice = prefs.voice,
-            systemPrompt = Prompts.call(profile, video, prefs.speed, searchOn),
+            systemPrompt = Prompts.call(context, profile, video, prefs, searchOn),
             search = searchOn,
             resumeHandle = resumeHandle,
+            functions = Tools.declarations(),
         )
         val session = arrayOfNulls<GeminiLive>(1)
         val l = GeminiLive(cfg, object : LiveListener {
@@ -82,14 +95,35 @@ class CallSession(private val context: Context, val video: Boolean) {
                 if (!greeted) {
                     greeted = true
                     session[0]?.sendText(
-                        "(System note: the call has just connected. Greet the learner warmly now, in English, " +
-                            "in one or two short sentences, and ask your first question.)"
+                        "(System note: the call has just connected. Greet the user warmly now in one or two short " +
+                            "sentences, in the conversation language, and ask how you can help or continue an open topic.)"
                     )
                 }
                 startMic()
             }
 
-            override fun onAudio(pcm: ByteArray) { if (mine()) player.enqueue(pcm) }
+            override fun onAudio(pcm: ByteArray) { if (mine() && !onPhoneCall) player.enqueue(pcm) }
+
+            override fun onToolCall(id: String, name: String, args: JSONObject) {
+                if (!mine()) return
+                val ws = session[0] ?: return
+                thread(isDaemon = true) {
+                    val r = Tools.run(context, name, args)
+                    ws.sendToolResponse(id, name, r.json)
+                    val label = when (name) {
+                        "save_memory" -> "🧠 Remembered"
+                        "create_note" -> "📝 Note created: ${args.optString("title")}"
+                        "add_to_note" -> "📝 Added to: ${args.optString("title")}"
+                        "rewrite_note" -> "📝 Note updated: ${args.optString("title")}"
+                        "delete_note" -> "🗑 Note deleted"
+                        "add_task" -> "⏰ Task saved"
+                        "complete_task" -> "✅ Task done"
+                        "search_memory" -> "🔎 Checking memory…"
+                        else -> ""
+                    }
+                    _ui.update { it.copy(lastAction = label, endRequested = it.endRequested || r.endCall) }
+                }
+            }
 
             override fun onInputText(text: String) { if (mine()) addText(true, text) }
 
@@ -150,7 +184,7 @@ class CallSession(private val context: Context, val video: Boolean) {
         val m = MicStreamer { buf, n, lvl ->
             userLevel = lvl
             val l = live
-            if (ended || l == null || !setupDone || _ui.value.muted) return@MicStreamer
+            if (ended || l == null || !setupDone || _ui.value.muted || onPhoneCall) return@MicStreamer
             if (prefs.echoGuard && player.isSpeaking && lvl < 0.45f) {
                 // While Friday is talking through the loudspeaker, send silence so she
                 // doesn't hear herself. Speaking loudly still interrupts her.
@@ -193,7 +227,8 @@ class CallSession(private val context: Context, val video: Boolean) {
             mic?.stop(); mic = null
             player.stop()
             live?.close(); live = null
-            routeAudio(false)
+            phone.stop()
+            router.stop()
             if (_ui.value.status != CallStatus.ERROR) _ui.update { it.copy(status = CallStatus.ENDED) }
         }
         return lines.toList()
@@ -220,32 +255,33 @@ class CallSession(private val context: Context, val video: Boolean) {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun routeAudio(on: Boolean) {
-        try {
-            if (on) {
-                oldMode = audioManager.mode
-                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-                val headset = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                }
-                if (!headset) {
-                    if (Build.VERSION.SDK_INT >= 31) {
-                        audioManager.availableCommunicationDevices
-                            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                            ?.let { audioManager.setCommunicationDevice(it) }
-                    } else {
-                        audioManager.isSpeakerphoneOn = true
-                    }
-                }
-            } else {
-                if (Build.VERSION.SDK_INT >= 31) audioManager.clearCommunicationDevice()
-                else audioManager.isSpeakerphoneOn = false
-                audioManager.mode = oldMode
-            }
-        } catch (_: Exception) {
+    fun selectRoute(r: AudioRoute) = router.select(r)
+
+    // ------------------------------------------------------------ phone calls
+
+    private fun onPhoneRinging(caller: String?) {
+        val who = caller ?: "someone"
+        _ui.update { it.copy(phoneBanner = "📞 Incoming call from $who") }
+        if (setupDone && !ended) {
+            live?.sendText("(System note: the user's phone is ringing — incoming call from $who. " +
+                "In one short sentence tell them who is calling and that you'll wait.)")
+        }
+    }
+
+    private fun onPhoneOffHook() {
+        onPhoneCall = true
+        player.flush()
+        _ui.update { it.copy(phoneBanner = "📞 On a phone call — Friday is waiting") }
+    }
+
+    private fun onPhoneIdle() {
+        val wasOnCall = onPhoneCall
+        onPhoneCall = false
+        router.reapply()
+        _ui.update { it.copy(phoneBanner = "") }
+        if (setupDone && !ended) {
+            live?.sendText(if (wasOnCall) "(System note: the user finished their phone call and is back. Welcome them back in one short sentence and continue where you stopped.)"
+            else "(System note: the phone call was not answered / ended. Continue the conversation.)")
         }
     }
 }

@@ -9,7 +9,14 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class ChatMsg(val fromUser: Boolean, val text: String)
+data class ChatMsg(
+    val fromUser: Boolean,
+    val text: String,
+    val imageJpeg: ByteArray? = null,
+    val sources: List<Pair<String, String>> = emptyList(),   // title, url
+)
+
+data class GenResult(val text: String, val sources: List<Pair<String, String>>)
 
 class GeminiError(msg: String, val code: Int) : IOException(msg)
 
@@ -20,19 +27,30 @@ object GeminiText {
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
-    /** Blocking call – run on Dispatchers.IO. */
+    /** Blocking call – run on Dispatchers.IO. Returns only the text. */
     fun generate(
+        apiKey: String, model: String, system: String, history: List<ChatMsg>,
+        json: Boolean = false, search: Boolean = false,
+    ): String = generateFull(apiKey, model, system, history, json, search).text
+
+    /** Blocking call – text plus web sources (when Google Search was used). */
+    fun generateFull(
         apiKey: String,
         model: String,
         system: String,
         history: List<ChatMsg>,
         json: Boolean = false,
         search: Boolean = false,
-    ): String {
+    ): GenResult {
         val contents = JSONArray()
         for (m in history) {
-            contents.put(JSONObject().put("role", if (m.fromUser) "user" else "model")
-                .put("parts", JSONArray().put(JSONObject().put("text", m.text))))
+            val parts = JSONArray()
+            if (m.imageJpeg != null) {
+                parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg")
+                    .put("data", android.util.Base64.encodeToString(m.imageJpeg, android.util.Base64.NO_WRAP))))
+            }
+            parts.put(JSONObject().put("text", m.text.ifBlank { "(photo)" }))
+            contents.put(JSONObject().put("role", if (m.fromUser) "user" else "model").put("parts", parts))
         }
         val body = JSONObject()
             .put("contents", contents)
@@ -53,25 +71,66 @@ object GeminiText {
                 throw GeminiError(err ?: "HTTP ${resp.code}", resp.code)
             }
             val o = JSONObject(txt)
-            val parts = o.optJSONArray("candidates")?.optJSONObject(0)
-                ?.optJSONObject("content")?.optJSONArray("parts") ?: return ""
+            val cand = o.optJSONArray("candidates")?.optJSONObject(0)
+            val parts = cand?.optJSONObject("content")?.optJSONArray("parts")
             val sb = StringBuilder()
-            for (i in 0 until parts.length()) sb.append(parts.optJSONObject(i)?.optString("text") ?: "")
-            return sb.toString().trim()
+            if (parts != null) for (i in 0 until parts.length()) {
+                val p = parts.optJSONObject(i) ?: continue
+                if (p.optBoolean("thought")) continue
+                sb.append(p.optString("text"))
+            }
+            val sources = mutableListOf<Pair<String, String>>()
+            cand?.optJSONObject("groundingMetadata")?.optJSONArray("groundingChunks")?.let { ch ->
+                for (i in 0 until ch.length()) {
+                    val web = ch.optJSONObject(i)?.optJSONObject("web") ?: continue
+                    val uri = web.optString("uri")
+                    if (uri.isNotBlank()) sources.add(web.optString("title").ifBlank { uri } to uri)
+                }
+            }
+            return GenResult(sb.toString().trim(), sources.distinctBy { it.second })
         }
     }
 
-    /** Same as [generate] but retries once without search if the plan doesn't allow it. */
+    private fun isModelMissing(e: GeminiError): Boolean {
+        val m = (e.message ?: "").lowercase()
+        return e.code == 404 || "not found" in m || "not supported" in m || "is not available" in m
+    }
+
+    /**
+     * Tries the preferred model, then the other known models if it doesn't exist for this key,
+     * and retries without Google Search if the plan doesn't allow it.
+     */
+    fun generateSmart(
+        apiKey: String, models: List<String>, system: String, history: List<ChatMsg>,
+        json: Boolean = false, search: Boolean = false, onSearchDisabled: () -> Unit = {},
+    ): GenResult {
+        var last: Exception? = null
+        var useSearch = search
+        for (model in models.distinct().filter { it.isNotBlank() }) {
+            var attempts = 0
+            while (attempts < 2) {
+                attempts++
+                try {
+                    return generateFull(apiKey, model, system, history, json, useSearch)
+                } catch (e: GeminiError) {
+                    last = e
+                    val m = (e.message ?: "").lowercase()
+                    if (useSearch && ("search" in m || "grounding" in m || "tool" in m)) {
+                        useSearch = false
+                        onSearchDisabled()
+                        continue
+                    }
+                    if (isModelMissing(e)) break
+                    throw e
+                }
+            }
+        }
+        throw last ?: GeminiError("No model available", -1)
+    }
+
+    /** Old helper kept for compatibility. */
     fun generateWithFallback(
         apiKey: String, model: String, system: String, history: List<ChatMsg>,
         json: Boolean = false, search: Boolean = false, onSearchDisabled: () -> Unit = {},
-    ): String = try {
-        generate(apiKey, model, system, history, json, search)
-    } catch (e: GeminiError) {
-        val m = (e.message ?: "").lowercase()
-        if (search && ("search" in m || "quota" in m || "tool" in m || "grounding" in m)) {
-            onSearchDisabled()
-            generate(apiKey, model, system, history, json, false)
-        } else throw e
-    }
+    ): String = generateSmart(apiKey, listOf(model), system, history, json, search, onSearchDisabled).text
 }

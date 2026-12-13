@@ -34,16 +34,22 @@ import androidx.compose.ui.unit.sp
 import com.friday.tutor.data.Profile
 import java.util.Calendar
 
+data class HomeActions(
+    val onVoice: () -> Unit,
+    val onVideo: () -> Unit,
+    val onChat: () -> Unit,
+    val onNotes: () -> Unit,
+    val onMemory: () -> Unit,
+    val onReports: () -> Unit,
+    val onPractice: () -> Unit,
+    val onFitness: () -> Unit,
+    val onProgress: () -> Unit,
+    val onSettings: () -> Unit,
+    val onLanguage: (String) -> Unit,
+)
+
 @Composable
-fun HomeScreen(
-    profile: Profile,
-    onVoice: () -> Unit,
-    onVideo: () -> Unit,
-    onChat: () -> Unit,
-    onPractice: () -> Unit,
-    onProgress: () -> Unit,
-    onSettings: () -> Unit,
-) {
+fun HomeScreen(profile: Profile, photoPath: String, language: String, openTasks: Int, notes: Int, act: HomeActions) {
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val hello = when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
     val name = profile.name.ifBlank { "there" }
@@ -59,25 +65,46 @@ fun HomeScreen(
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Friday", color = Pink, fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = TextDim) }
+            IconButton(onClick = act.onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = TextDim) }
         }
-        FridayAvatar(Modifier.size(230.dp), talkLevel = { 0f })
+        FridayFace(Modifier.size(210.dp), photoPath, talkLevel = { 0f })
         Text("$hello, $name! 👋", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(
-            if (!profile.onboarded) "I'm Friday, your English speaking partner. Call me and let's get to know each other!"
-            else profile.nextFocus.ifBlank { "Ready for a chat? Let's practise your English today." },
-            color = TextDim, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
+            if (profile.sessions.isEmpty()) "I'm Friday — your assistant, friend and English coach. Call me!"
+            else "Your assistant, friend and English coach. What shall we do today?",
+            color = TextDim, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
         )
 
+        // language switch
+        Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("mixed" to "Urdu + English", "urdu" to "اردو Urdu", "english" to "English").forEach { (k, label) ->
+                val sel = language == k
+                Text(label, color = if (sel) Bg else TextMain, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Pink else Card)
+                        .border(1.dp, if (sel) Pink else CardBorder, RoundedCornerShape(50))
+                        .clickable { act.onLanguage(k) }.padding(horizontal = 12.dp, vertical = 7.dp))
+            }
+        }
+
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BigButton("📞", "Voice call", "Talk like a phone call", Pink, Modifier.weight(1f), onVoice)
-            BigButton("📹", "Video call", "Face to face", Violet, Modifier.weight(1f), onVideo)
+            BigButton("📞", "Voice call", "Talk like a phone call", Pink, Modifier.weight(1f), act.onVoice)
+            BigButton("📹", "Video call", "Face to face", Violet, Modifier.weight(1f), act.onVideo)
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SmallButton("💬", "Chat", Modifier.weight(1f), onChat)
-            SmallButton("🎯", "Practice\n(offline)", Modifier.weight(1f), onPractice)
-            SmallButton("📈", "Progress", Modifier.weight(1f), onProgress)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SmallButton("💬", "Ask Friday\n(chat · photo · research)", Modifier.weight(1f), act.onChat)
+            SmallButton("📝", "Notes & tasks" + if (notes + openTasks > 0) "\n$notes notes · $openTasks tasks" else "", Modifier.weight(1f), act.onNotes)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SmallButton("🧠", "Memory", Modifier.weight(1f), act.onMemory)
+            SmallButton("📊", "Reports", Modifier.weight(1f), act.onReports)
+            SmallButton("📈", "English\nprogress", Modifier.weight(1f), act.onProgress)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SmallButton("🎯", "Speaking practice\n(offline)", Modifier.weight(1f), act.onPractice)
+            SmallButton("💪", "Diet & fitness", Modifier.weight(1f), act.onFitness)
         }
 
         if (profile.sessions.isNotEmpty()) {
@@ -87,7 +114,7 @@ fun HomeScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     MiniStat("${streak(profile)}🔥", "streak")
                     MiniStat("${profile.sessions.size}", "sessions")
-                    MiniStat(last.scores?.let { "${it.average}/10" } ?: "—", "last score")
+                    MiniStat(last.scores?.let { "${it.average}/10" } ?: "—", "English")
                     MiniStat("${profile.vocab.size}", "words")
                 }
             }
