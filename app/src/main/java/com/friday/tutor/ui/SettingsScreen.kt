@@ -106,13 +106,14 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } }
                 )
-                Text("Your key stays only on this phone.", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Your key stays only on this device (it is not uploaded).", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                 TextButton(onClick = {
                     try {
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
                     } catch (_: Exception) {}
                 }) { Text("Get a free key at aistudio.google.com/apikey") }
             }
+            AccountCard()
             SectionCard("Language") {
                 Row {
                     Option("Urdu + English", language == "mixed") { language = "mixed" }

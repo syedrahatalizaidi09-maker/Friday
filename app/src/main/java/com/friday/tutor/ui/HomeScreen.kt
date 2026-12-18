@@ -43,6 +43,7 @@ data class HomeActions(
     val onReports: () -> Unit,
     val onPractice: () -> Unit,
     val onFitness: () -> Unit,
+    val onGold: () -> Unit,
     val onProgress: () -> Unit,
     val onSettings: () -> Unit,
     val onLanguage: (String) -> Unit,
@@ -105,6 +106,7 @@ fun HomeScreen(profile: Profile, photoPath: String, language: String, openTasks:
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SmallButton("🎯", "Speaking practice\n(offline)", Modifier.weight(1f), act.onPractice)
             SmallButton("💪", "Diet & fitness", Modifier.weight(1f), act.onFitness)
+            SmallButton("🥇", "Gold · Metal\nGuardian", Modifier.weight(1f), act.onGold)
         }
 
         if (profile.sessions.isNotEmpty()) {

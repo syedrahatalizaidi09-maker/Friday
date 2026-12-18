@@ -5,6 +5,7 @@ import com.friday.tutor.data.MemoryStore
 import com.friday.tutor.data.NotesStore
 import com.friday.tutor.data.SessionStore
 import com.friday.tutor.data.TaskStore
+import com.friday.tutor.mg.MetalGuardian
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -59,6 +60,18 @@ object Tools {
             listOf("text")))
         put(fn("list_tasks", "List the user's open tasks and reminders.", emptyMap()))
         put(fn("complete_task", "Mark a task as done.", mapOf("query" to "Words from the task")))
+        put(fn("mg_market",
+            "Metal Guardian (the user's gold trading app): live gold price plus the app robot's latest analysis (state, composite score), macro series, upcoming USD news and headlines. Use for any question about gold / the market right now.",
+            emptyMap()))
+        put(fn("mg_my_trading",
+            "Metal Guardian: the user's OWN data from the app — open trade, recent signals, trade journal, PMEX offset. Read-only. Needs the user to be logged in to Friday with the same account.",
+            emptyMap()))
+        put(fn("mg_signal_report",
+            "Metal Guardian: the robot's signal log — how each signal type performed (success %, net R) and the last gold signals with results.",
+            emptyMap()))
+        put(fn("mg_app_code",
+            "Metal Guardian: read the app's project overview and file list (empty path) or one source file (e.g. 'src/js/engine.js') to discuss features, bugs, weaknesses and improvements.",
+            mapOf("path" to "File path from the file list, or empty for the overview"), emptyList()))
         put(fn("end_call",
             "End the call. Use ONLY when the user clearly wants to finish (e.g. 'goodbye', 'let's talk later', 'call khatam karo'). Say a short goodbye first, then call this.",
             emptyMap()))
@@ -139,6 +152,10 @@ object Tools {
                     if (t == null) Result(JSONObject().put("status", "not_found"))
                     else { TaskStore.setDone(ctx, t.id, true); Result(ok().put("done", t.text)) }
                 }
+                "mg_market" -> Result(ok().put("data", MetalGuardian.market()))
+                "mg_my_trading" -> Result(ok().put("data", MetalGuardian.myTrading(ctx)))
+                "mg_signal_report" -> Result(ok().put("data", MetalGuardian.signalReport()))
+                "mg_app_code" -> Result(ok().put("data", MetalGuardian.code(a("path"))))
                 "end_call" -> Result(ok(), endCall = true)
                 else -> Result(JSONObject().put("status", "error").put("message", "unknown tool $name"))
             }

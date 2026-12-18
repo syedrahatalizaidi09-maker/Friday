@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +49,9 @@ import com.friday.tutor.ui.ReportState
 import com.friday.tutor.ui.ReportsScreen
 import com.friday.tutor.ui.SessionDetailScreen
 import com.friday.tutor.ui.SettingsScreen
+import com.friday.tutor.cloud.CloudSync
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,6 +62,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { FridayTheme { App() } }
     }
+
+    override fun onResume() { super.onResume(); CloudSync.request(this, 1) }
+    override fun onPause() { super.onPause(); CloudSync.request(this, 0) }
 }
 
 @Composable
@@ -77,7 +83,14 @@ private fun App() {
     var language by remember { mutableStateOf(prefs.language) }
     var refresh by remember { mutableStateOf(0) }
 
-    fun home() { profile = ProfileStore.load(ctx); refresh++; screen = Screen.HOME }
+    fun home() { profile = ProfileStore.load(ctx); refresh++; screen = Screen.HOME; CloudSync.request(ctx, 5) }
+
+    // online sync: every 2 minutes while the app is open; refresh the screen when another device changed data
+    LaunchedEffect(Unit) { while (true) { delay(120_000); CloudSync.request(ctx, 0) } }
+    val cloudChanged by CloudSync.changed.collectAsState()
+    LaunchedEffect(cloudChanged) {
+        if (cloudChanged > 0) { profile = ProfileStore.load(ctx); language = prefs.language; refresh++ }
+    }
 
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -192,6 +205,10 @@ private fun App() {
                             screen = Screen.PRACTICE
                         },
                         onFitness = { screen = Screen.FITNESS },
+                        onGold = {
+                            if (prefs.apiKey.isBlank()) screen = Screen.SETTINGS
+                            else { chatSeed = "Metal Guardian: gold market ka abhi kya haal hai? Mera trade aur signals bhi dekh kar samjhao."; screen = Screen.CHAT }
+                        },
                         onProgress = { screen = Screen.PROGRESS },
                         onSettings = { screen = Screen.SETTINGS },
                         onLanguage = { language = it; prefs.language = it },

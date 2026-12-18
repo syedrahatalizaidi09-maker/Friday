@@ -119,6 +119,10 @@ class CallSession(private val context: Context, val video: Boolean) {
                         "add_task" -> "⏰ Task saved"
                         "complete_task" -> "✅ Task done"
                         "search_memory" -> "🔎 Checking memory…"
+                        "mg_market" -> "🥇 Metal Guardian: market"
+                        "mg_my_trading" -> "🥇 Metal Guardian: your trade"
+                        "mg_signal_report" -> "🥇 Metal Guardian: signal report"
+                        "mg_app_code" -> "🥇 Metal Guardian: reading the app"
                         else -> ""
                     }
                     _ui.update { it.copy(lastAction = label, endRequested = it.endRequested || r.endCall) }

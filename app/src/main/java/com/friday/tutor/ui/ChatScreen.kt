@@ -61,6 +61,7 @@ import com.friday.tutor.live.GeminiText
 import com.friday.tutor.live.Line
 import com.friday.tutor.live.SessionProcessor
 import kotlinx.coroutines.Dispatchers
+import com.friday.tutor.mg.MetalGuardian
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -107,8 +108,13 @@ fun ChatScreen(initialMessage: String?, onBack: () -> Unit, onFeedback: (List<Li
                         ChatMsg(false, r.text, sources = r.sources)
                     } else {
                         val history = listOf(opener) + messages.takeLast(30)
+                        val lastUser = messages.lastOrNull { it.fromUser }?.text.orEmpty()
+                        val mg = try { MetalGuardian.contextFor(ctx, lastUser) } catch (e: Exception) { "" }
+                        val system = Prompts.chat(ctx, profile, prefs, prefs.searchEnabled) + if (mg.isBlank()) "" else
+                            "\n\nLIVE DATA FROM METAL GUARDIAN (the user's own gold app; fetched just now; read-only — you cannot place trades or change its settings)\n" +
+                            mg + "\nUse this data in your answer and say how fresh it is. Tested win-rates and signals are past results, never a guarantee; mention the real risks honestly and leave the decision to the user."
                         val r = GeminiText.generateSmart(prefs.apiKey, SessionProcessor.textModels(prefs),
-                            Prompts.chat(ctx, profile, prefs, prefs.searchEnabled), history,
+                            system, history,
                             search = prefs.searchEnabled, onSearchDisabled = { prefs.searchEnabled = false })
                         ChatMsg(false, r.text.ifBlank { "…" }, sources = r.sources)
                     }
