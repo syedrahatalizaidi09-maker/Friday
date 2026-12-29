@@ -62,7 +62,7 @@ class Prefs(context: Context) {
 
     companion object {
         const val DEFAULT_LIVE_MODEL = "gemini-3.8-live"
-        const val DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite"
+        const val DEFAULT_TEXT_MODEL = "gemini-helium"
 
         val LIVE_MODELS = listOf(
             "gemini-3.8-live",
@@ -71,6 +71,7 @@ class Prefs(context: Context) {
             "gemini-2.5-flash-native-audio-preview-12-2025",
         )
         val TEXT_MODELS = listOf(
+            "gemini-helium",          // Dec 2026: the model new free-tier projects get
             "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite",
             "gemini-3.6-flash",

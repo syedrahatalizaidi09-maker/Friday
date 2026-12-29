@@ -260,19 +260,21 @@ object GeminiText {
         var useSearch = search
         for (model in models.distinct().filter { it.isNotBlank() }) {
             var attempts = 0
-            while (attempts < 2) {
+            while (attempts < 3) {
                 attempts++
                 try {
                     return generateFull(apiKey, model, system, history, json, useSearch)
                 } catch (e: GeminiError) {
                     last = e
                     val m = (e.message ?: "").lowercase()
-                    if (useSearch && ("search" in m || "grounding" in m || "tool" in m)) {
+                    // free tier may not include Google Search grounding: try once without it
+                    if (useSearch && ("search" in m || "grounding" in m || "tool" in m || isQuota(e))) {
                         useSearch = false
                         onSearchDisabled()
                         continue
                     }
                     errs += "$model: ${e.code} ${(e.message ?: "").take(90)}"
+                    if (isQuota(e) && attempts <= 2 && model == "gemini-helium") { Thread.sleep(13_000); continue }   // free tier = 5 requests/minute
                     if (isModelMissing(e) || isQuota(e)) break   // try the next model (each model has its own free quota)
                     throw e
                 }

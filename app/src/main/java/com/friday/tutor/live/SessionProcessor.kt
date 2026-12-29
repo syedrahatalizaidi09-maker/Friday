@@ -17,7 +17,7 @@ import org.json.JSONObject
  */
 object SessionProcessor {
 
-    fun textModels(prefs: Prefs) = listOf(prefs.textModel) + Prefs.TEXT_MODELS
+    fun textModels(prefs: Prefs) = (listOf("gemini-helium", prefs.textModel) + Prefs.TEXT_MODELS).distinct()
 
     /** Blocking. Returns the report (null if nothing to analyse). Throws on AI errors (transcript is still saved). */
     fun run(ctx: Context, lines: List<Line>, minutes: Int, mode: String, existing: SessionRecord? = null): Report? {
