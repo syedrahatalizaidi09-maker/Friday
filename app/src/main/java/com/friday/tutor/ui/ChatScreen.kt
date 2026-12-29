@@ -120,7 +120,7 @@ fun ChatScreen(initialMessage: String?, onBack: () -> Unit, onFeedback: (List<Li
                     }
                 }
             } catch (e: Exception) {
-                ChatMsg(false, "⚠️ ${e.message ?: "Something went wrong"}")
+                ChatMsg(false, "⚠️ ${GeminiText.friendly(e)}")
             }
             messages.add(reply)
             busy = false

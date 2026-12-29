@@ -12,8 +12,8 @@ android {
         applicationId = "com.friday.tutor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.0"
+        versionCode = 6
+        versionName = "3.0.1"
     }
 
     signingConfigs {

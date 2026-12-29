@@ -97,6 +97,19 @@ object GeminiText {
         }
     }
 
+    fun isQuota(e: Exception): Boolean {
+        val m = (e.message ?: "").lowercase()
+        return (e as? GeminiError)?.code == 429 || "quota" in m || "rate limit" in m || "resource_exhausted" in m || "resource has been exhausted" in m
+    }
+
+    /** Short, clear message for the user instead of Google's long error text. */
+    fun friendly(e: Exception): String = when {
+        isQuota(e) -> "Aap ki Gemini key ki had (quota) khatam ho gayi hai — Friday ne saare models try kiye. Kuch der/kal dobara try karein, ya aistudio.google.com/rate-limit par dekhein kaunsa model chal raha hai, ya billing on karein."
+        (e.message ?: "").contains("API key not valid", true) || (e as? GeminiError)?.code == 400 && (e.message ?: "").contains("key", true) -> "Gemini key sahi nahi — Settings mein dobara paste karein."
+        (e as? GeminiError)?.code == 403 -> "Is key ko is model ki ijazat nahi (403)."
+        else -> e.message ?: "Error"
+    }
+
     private fun isModelMissing(e: GeminiError): Boolean {
         val m = (e.message ?: "").lowercase()
         return e.code == 404 || "not found" in m || "not supported" in m || "is not available" in m
@@ -126,7 +139,7 @@ object GeminiText {
                         onSearchDisabled()
                         continue
                     }
-                    if (isModelMissing(e)) break
+                    if (isModelMissing(e) || isQuota(e)) break   // try the next model (each model has its own free quota)
                     throw e
                 }
             }

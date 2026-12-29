@@ -58,7 +58,7 @@ fun ResearchScreen(onBack: () -> Unit, seedMode: String = "general", onOpenOffic
                     NotesStore.create(ctx, "Research: ${r.title}".take(80), r.md + "\n\n## Sources\n" + r.sources.joinToString("\n") { "- ${it.first}: ${it.second}" })
                 }
                 CloudSync.request(ctx, 5)
-            } catch (e: Exception) { step = "❌ ${e.message}" }
+            } catch (e: Exception) { step = "❌ ${com.friday.tutor.live.GeminiText.friendly(e)}" }
             busy = false
         }
     }

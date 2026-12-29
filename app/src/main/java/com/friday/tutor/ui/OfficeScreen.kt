@@ -127,7 +127,7 @@ fun OfficeScreen(onBack: () -> Unit, seedKind: String? = null) {
                 val sel = if (prev != null) prev.docIds.mapNotNull { OfficeStore.doc(ctx, it) } else docs.filter { it.id in picked }
                 val m = withContext(Dispatchers.IO) { OfficeAI.make(ctx, prefs, prev?.kind ?: kind, req, sel, prev) { s -> step = s } }
                 result = m.job to m.file; change = ""; step = "✅ Tayyar"
-            } catch (e: Exception) { step = "❌ ${e.message}" }
+            } catch (e: Exception) { step = "❌ ${com.friday.tutor.live.GeminiText.friendly(e)}" }
             refresh(); busy = false; CloudSync.request(ctx, 5)
         }
     }

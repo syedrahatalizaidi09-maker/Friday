@@ -154,7 +154,7 @@ class AgentWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         }
         for (t in due) {
             try { Agent.run(ctx, t) } catch (e: Exception) {
-                AgentStore.upsert(ctx, t.copy(lastRun = now, lastError = (e.message ?: "error").take(200)))
+                AgentStore.upsert(ctx, t.copy(lastRun = now, lastError = GeminiText.friendly(e).take(200)))
             }
         }
         if (due.isNotEmpty()) try { CloudSync.runSync(ctx) } catch (_: Exception) { }
