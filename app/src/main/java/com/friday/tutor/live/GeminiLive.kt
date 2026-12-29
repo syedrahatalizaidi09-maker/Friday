@@ -44,8 +44,9 @@ class GeminiLive(private val cfg: LiveConfig, private val listener: LiveListener
 
     fun connect() {
         val url = "wss://generativelanguage.googleapis.com/ws/" +
-            "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${cfg.apiKey}"
-        val req = Request.Builder().url(url).build()
+            "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        // key in the header: works for old AIza keys and the new AQ. keys
+        val req = Request.Builder().url(url).header("x-goog-api-key", cfg.apiKey.trim()).build()
         ws = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isOpen = true

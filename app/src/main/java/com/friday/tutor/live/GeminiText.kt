@@ -67,7 +67,7 @@ object GeminiText {
         val m = model.removePrefix("models/")
         val req = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent")
-            .header("x-goog-api-key", apiKey)
+            .header("x-goog-api-key", apiKey.trim())
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
         http.newCall(req).execute().use { resp ->
