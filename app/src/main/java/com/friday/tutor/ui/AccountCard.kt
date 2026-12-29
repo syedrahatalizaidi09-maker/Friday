@@ -1,6 +1,7 @@
 package com.friday.tutor.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -99,5 +100,26 @@ fun AccountCard() {
                 enabled = !busy && email.contains("@")) { Text("Forgot password") }
         }
         if (msg.isNotBlank()) Text(msg, color = TextMain, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** 🔧 Key test: shows exactly what Google answers for this key (models list + both request methods). */
+@Composable
+fun KeyTestCard(key: String) {
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var out by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.padding(top = 6.dp)) {
+        OutlinedButton(onClick = {
+            busy = true; out = "Test ho raha hai… (20-40 second)"
+            scope.launch {
+                out = withContext(Dispatchers.IO) {
+                    try { com.friday.tutor.live.GeminiText.diagnose(key, com.friday.tutor.live.SessionProcessor.textModels(com.friday.tutor.data.Prefs(ctx))) } catch (e: Exception) { "❌ ${e.message}" }
+                }
+                busy = false
+            }
+        }, enabled = !busy && key.length > 10) { Text("🔧 Key test karo") }
+        if (out.isNotBlank()) Text(out, color = TextMain, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }

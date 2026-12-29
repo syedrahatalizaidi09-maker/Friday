@@ -107,6 +107,7 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
                     trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } }
                 )
                 Text("Your key stays only on this device (it is not uploaded).", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                KeyTestCard(key)
                 TextButton(onClick = {
                     try {
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))

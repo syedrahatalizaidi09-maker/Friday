@@ -64,6 +64,34 @@ object GeminiText {
         }
     }
 
+    /** Key test: which models this key can see, and what each request method answers. */
+    fun diagnose(apiKey: String, models: List<String>): String {
+        val out = StringBuilder()
+        val k = apiKey.trim()
+        out.append("Key: ${k.take(6)}…${k.takeLast(4)} (${k.length} chars)\n")
+        try {
+            val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").header("x-goog-api-key", k).get().build()
+            http.newCall(req).execute().use { r ->
+                val t = r.body?.string().orEmpty()
+                if (!r.isSuccessful) out.append("Models list: ❌ HTTP ${r.code} ${try { JSONObject(t).optJSONObject("error")?.optString("message") } catch (_: Exception) { "" }}\n")
+                else {
+                    val a = JSONObject(t).optJSONArray("models") ?: JSONArray()
+                    val names = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { m ->
+                        val g = m.optJSONArray("supportedGenerationMethods"); g == null || (0 until g.length()).any { g.optString(it) == "generateContent" }
+                    }.map { it.optString("name").removePrefix("models/") }
+                    out.append("Models list: ✅ ${names.size} models · ${names.filter { "flash" in it || "pro" in it }.take(12).joinToString(", ")}\n")
+                }
+            }
+        } catch (e: Exception) { out.append("Models list: ❌ ${e.message}\n") }
+        val hi = listOf(ChatMsg(true, "Reply with the single word OK"))
+        for (m in models.distinct().take(5)) {
+            val a = try { generateClassic(k, m, "Be brief.", hi, false, false).text.take(20).let { "✅ $it" } } catch (e: Exception) { "❌ ${(e as? GeminiError)?.code ?: ""} ${e.message?.take(110)}" }
+            val b = try { interact(k, m, "Be brief.", hi, false, false).text.take(20).let { "✅ $it" } } catch (e: Exception) { "❌ ${(e as? GeminiError)?.code ?: ""} ${e.message?.take(110)}" }
+            out.append("\n$m\n  A (purana): $a\n  B (naya): $b\n")
+        }
+        return out.toString()
+    }
+
     private fun b64(b: ByteArray) = android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)
 
     /** Interactions API (POST /v1beta/interactions). History is sent as one text block (stateless). */
@@ -212,7 +240,7 @@ object GeminiText {
         (e.message ?: "").contains("API key not valid", true) || (e as? GeminiError)?.code == 400 && (e.message ?: "").contains("key", true) -> "Gemini key sahi nahi — Settings mein dobara paste karein."
         (e as? GeminiError)?.code == 403 -> "Is key ko is model ki ijazat nahi (403)."
         else -> e.message ?: "Error"
-    }
+    } + ((e.message ?: "").substringAfter("[Sab models:", "").let { if (it.isBlank()) "" else "\n\nDetail: " + it.trimEnd(']').take(500) + "\n(Settings → 🔧 Key test se poori jaanch karein)" })
 
     private fun isModelMissing(e: GeminiError): Boolean {
         val m = (e.message ?: "").lowercase()
@@ -228,6 +256,7 @@ object GeminiText {
         json: Boolean = false, search: Boolean = false, onSearchDisabled: () -> Unit = {},
     ): GenResult {
         var last: Exception? = null
+        val errs = mutableListOf<String>()
         var useSearch = search
         for (model in models.distinct().filter { it.isNotBlank() }) {
             var attempts = 0
@@ -243,12 +272,14 @@ object GeminiText {
                         onSearchDisabled()
                         continue
                     }
+                    errs += "$model: ${e.code} ${(e.message ?: "").take(90)}"
                     if (isModelMissing(e) || isQuota(e)) break   // try the next model (each model has its own free quota)
                     throw e
                 }
             }
         }
-        throw last ?: GeminiError("No model available", -1)
+        val first = last as? GeminiError
+        throw GeminiError((first?.message ?: "No model available") + if (errs.size > 1) "\n\n[Sab models: " + errs.joinToString(" | ") + "]" else "", first?.code ?: -1)
     }
 
     /** Old helper kept for compatibility. */
