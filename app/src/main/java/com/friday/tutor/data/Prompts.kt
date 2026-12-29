@@ -40,7 +40,9 @@ object Prompts {
         return sb.toString().trim()
     }
 
-    private fun languageRules(language: String) = when (language) {
+    private const val SCRIPT = "\n- WRITING: whenever you write Urdu/Hindi (chat, notes, reports, captions), write it ONLY in Roman Urdu (Latin letters, e.g. \"aap kaise hain\"). Never use Devanagari (Hindi letters) or Arabic/Urdu script."
+
+    private fun languageRules(language: String) = SCRIPT + "\n" + when (language) {
         "urdu" -> "- Speak natural Pakistani Urdu (everyday, conversational — not bookish). Use common English words the way Pakistanis do (meeting, marketing, phone...). Switch to English only if asked."
         "english" -> "- Speak English. If the user speaks Urdu, understand it, answer in English and gently help them say it in English."
         else -> "- The user mixes Urdu and English (code-switching). Reply in the SAME language mix they are using: Urdu → natural Pakistani Urdu; English → English; mixed → mixed. Understand Roman Urdu and informal Pakistani expressions."

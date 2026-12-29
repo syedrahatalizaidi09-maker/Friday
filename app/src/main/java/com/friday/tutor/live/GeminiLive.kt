@@ -107,8 +107,8 @@ class GeminiLive(private val cfg: LiveConfig, private val listener: LiveListener
                     }
                 }
             }
-            sc.optJSONObject("inputTranscription")?.optString("text")?.let { if (it.isNotEmpty()) listener.onInputText(it) }
-            sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotEmpty()) listener.onOutputText(it) }
+            sc.optJSONObject("inputTranscription")?.optString("text")?.let { if (it.isNotEmpty()) listener.onInputText(com.friday.tutor.data.Translit.toRoman(it)) }
+            sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotEmpty()) listener.onOutputText(com.friday.tutor.data.Translit.toRoman(it)) }
             if (sc.optBoolean("interrupted")) listener.onInterrupted()
             if (sc.optBoolean("turnComplete")) listener.onTurnComplete()
         }

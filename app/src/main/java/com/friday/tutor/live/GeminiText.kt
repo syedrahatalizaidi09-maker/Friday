@@ -87,7 +87,7 @@ object GeminiText {
                     if (uri.isNotBlank()) sources.add(web.optString("title").ifBlank { uri } to uri)
                 }
             }
-            return GenResult(sb.toString().trim(), sources.distinctBy { it.second })
+            return GenResult(com.friday.tutor.data.Translit.toRoman(sb.toString().trim()), sources.distinctBy { it.second })
         }
     }
 
