@@ -35,8 +35,112 @@ object GeminiText {
         json: Boolean = false, search: Boolean = false,
     ): String = generateFull(apiKey, model, system, history, json, search).text
 
-    /** Blocking call – text plus web sources (when Google Search was used). */
+    /** Set once Google tells us this key must use the Interactions API (new accounts). */
+    @Volatile private var useInteractions = false
+
+    private fun needsInteractions(e: GeminiError): Boolean {
+        val m = (e.message ?: "").lowercase()
+        return "interactions api" in m || "no longer available to new users" in m || e.code == 429 || "quota" in m
+    }
+
+    /** Blocking call – text plus web sources. Uses generateContent, or the Interactions API for new accounts. */
     fun generateFull(
+        apiKey: String, model: String, system: String, history: List<ChatMsg>,
+        json: Boolean = false, search: Boolean = false,
+    ): GenResult {
+        if (useInteractions) return interact(apiKey, model, system, history, json, search)
+        return try {
+            generateClassic(apiKey, model, system, history, json, search)
+        } catch (e: GeminiError) {
+            if (!needsInteractions(e)) throw e
+            try {
+                val r = interact(apiKey, model, system, history, json, search)
+                useInteractions = true
+                r
+            } catch (e2: GeminiError) {
+                // keep the clearer of the two errors
+                throw if (e2.code == 400) e else e2
+            }
+        }
+    }
+
+    private fun b64(b: ByteArray) = android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)
+
+    /** Interactions API (POST /v1beta/interactions). History is sent as one text block (stateless). */
+    private fun interact(apiKey: String, model: String, system: String, history: List<ChatMsg>, json: Boolean, search: Boolean): GenResult {
+        val last = history.lastOrNull()
+        val past = history.dropLast(1).filter { it.text.isNotBlank() }
+        val text = buildString {
+            if (past.isNotEmpty()) {
+                append("CONVERSATION SO FAR:\n")
+                past.takeLast(30).forEach { append(if (it.fromUser) "User: " else "Friday: ").append(it.text.take(4000)).append("\n") }
+                append("\nUSER'S NEW MESSAGE:\n")
+            }
+            append(last?.text?.ifBlank { "(see the attached file)" } ?: "")
+        }
+        fun content(withSystemInText: Boolean): JSONArray {
+            val a = JSONArray()
+            history.forEach { m -> if (m.fromUser && m.imageJpeg != null && m === last) a.put(JSONObject().put("type", "image").put("mime_type", "image/jpeg").put("data", b64(m.imageJpeg))) }
+            if (last?.fileBytes != null && last.fileMime != null) {
+                val t = if (last.fileMime.startsWith("image/")) "image" else "document"
+                a.put(JSONObject().put("type", t).put("mime_type", last.fileMime).put("data", b64(last.fileBytes)))
+            }
+            val full = if (withSystemInText) "SYSTEM INSTRUCTIONS:\n$system\n\n$text" + (if (json) "\n\nReturn ONLY valid JSON." else "") else text
+            a.put(JSONObject().put("type", "text").put("text", full))
+            return a
+        }
+        fun body(simple: Boolean): JSONObject {
+            val b = JSONObject().put("model", model.removePrefix("models/")).put("store", false).put("input", content(simple))
+            if (!simple) {
+                b.put("system_instruction", system)
+                if (json) b.put("response_format", JSONObject().put("type", "text").put("mime_type", "application/json"))
+            }
+            if (search) b.put("tools", JSONArray().put(JSONObject().put("type", "google_search")))
+            return b
+        }
+        fun post(b: JSONObject): JSONObject {
+            val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/interactions")
+                .header("x-goog-api-key", apiKey.trim())
+                .post(b.toString().toRequestBody("application/json".toMediaType())).build()
+            http.newCall(req).execute().use { resp ->
+                val txt = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) {
+                    val err = try { JSONObject(txt).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
+                    throw GeminiError(err ?: "HTTP ${resp.code}", resp.code)
+                }
+                return JSONObject(txt)
+            }
+        }
+        val o = try { post(body(false)) } catch (e: GeminiError) { if (e.code == 400) post(body(true)) else throw e }
+        // output text = text items of model_output steps; sources = any {uri,title}
+        val sb = StringBuilder()
+        val sources = mutableListOf<Pair<String, String>>()
+        fun walkSources(v: Any?) {
+            when (v) {
+                is JSONObject -> {
+                    val u = v.optString("uri", v.optString("url", ""))
+                    if (u.startsWith("http")) sources += v.optString("title").ifBlank { u } to u
+                    v.keys().forEach { walkSources(v.opt(it)) }
+                }
+                is JSONArray -> for (i in 0 until v.length()) walkSources(v.opt(i))
+            }
+        }
+        val steps = o.optJSONArray("steps") ?: JSONArray()
+        for (i in 0 until steps.length()) {
+            val st = steps.optJSONObject(i) ?: continue
+            val type = st.optString("type")
+            if (type == "model_output") {
+                val c = st.optJSONArray("content") ?: JSONArray()
+                for (k in 0 until c.length()) { val it = c.optJSONObject(k) ?: continue; if (it.optString("type") == "text") sb.append(it.optString("text")) }
+            }
+            if (type == "model_output" || type.contains("search")) walkSources(st)
+        }
+        if (sb.isBlank()) o.optString("output_text").takeIf { it.isNotBlank() }?.let { sb.append(it) }
+        if (sb.isBlank() && o.optString("status") == "failed") throw GeminiError(o.optJSONObject("error")?.optString("message") ?: "Interaction failed", 500)
+        return GenResult(com.friday.tutor.data.Translit.toRoman(sb.toString().trim()), sources.filter { !it.second.contains("googleapis.com") }.distinctBy { it.second })
+    }
+
+    private fun generateClassic(
         apiKey: String,
         model: String,
         system: String,
