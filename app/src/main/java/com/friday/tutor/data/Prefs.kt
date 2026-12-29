@@ -28,8 +28,8 @@ class Prefs(context: Context) {
 
     /** Live Google Search during calls (turned off automatically if the key's plan doesn't allow it) */
     var searchEnabled: Boolean
-        get() = sp.getBoolean("search", true)
-        set(v) = sp.edit().putBoolean("search", v).apply()
+        get() = true            // v3: live internet search is always on
+        set(@Suppress("UNUSED_PARAMETER") v) { }
 
     /** Stops Friday from hearing her own voice through the loudspeaker */
     var echoGuard: Boolean

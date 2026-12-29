@@ -75,6 +75,11 @@ object CloudSync {
             name == "tasks" -> fileItem(File(d, "tasks.json"))
             name == "profile" -> fileItem(File(d, "profile.json"))
             name == "fitness" -> fileItem(File(d, "fitness.json"))
+            name == "agent" -> fileItem(File(d, "agent.json"))
+            name == "inbox" -> fileItem(File(d, "inbox.json"))
+            name == "style" -> fileItem(File(d, "style.json"))
+            name.startsWith("doc_") -> fileItem(File(File(d, "docs"), name.removePrefix("doc_") + ".json"))
+            name.startsWith("job_") -> fileItem(File(File(d, "jobs"), name.removePrefix("job_") + ".json"))
             name.startsWith("note_") -> fileItem(File(File(d, "notes"), name.removePrefix("note_") + ".json"))
             name.startsWith("session_") -> fileItem(File(File(d, "sessions"), name.removePrefix("session_") + ".json"))
             name == "settings" -> { val p = Prefs(ctx); Item({ settingsJson(p) }, { v -> if (v != null) applySettings(p, v) }, { 0L }) }
@@ -85,9 +90,11 @@ object CloudSync {
     private fun localNames(ctx: Context): Set<String> {
         val d = ctx.filesDir
         val out = mutableSetOf("settings")
-        listOf("memory", "tasks", "profile", "fitness").forEach { if (File(d, "$it.json").exists()) out += it }
+        listOf("memory", "tasks", "profile", "fitness", "agent", "inbox", "style").forEach { if (File(d, "$it.json").exists()) out += it }
         File(d, "notes").listFiles()?.forEach { if (it.name.endsWith(".json")) out += "note_" + it.name.removeSuffix(".json") }
         File(d, "sessions").listFiles()?.forEach { if (it.name.endsWith(".json")) out += "session_" + it.name.removeSuffix(".json") }
+        File(d, "docs").listFiles()?.forEach { if (it.name.endsWith(".json")) out += "doc_" + it.name.removeSuffix(".json") }
+        File(d, "jobs").listFiles()?.forEach { if (it.name.endsWith(".json")) out += "job_" + it.name.removeSuffix(".json") }
         return out.filter { ok(it) }.toSet()
     }
 

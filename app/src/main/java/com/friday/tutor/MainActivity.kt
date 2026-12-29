@@ -37,8 +37,7 @@ import com.friday.tutor.ui.CallScreen
 import com.friday.tutor.ui.ChatScreen
 import com.friday.tutor.ui.FitnessScreen
 import com.friday.tutor.ui.FridayTheme
-import com.friday.tutor.ui.HomeActions
-import com.friday.tutor.ui.HomeScreen
+import com.friday.tutor.ui.*
 import com.friday.tutor.ui.MemoryScreen
 import com.friday.tutor.ui.NoteDetailScreen
 import com.friday.tutor.ui.NotesScreen
@@ -55,24 +54,48 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Screen { HOME, CALL, REPORT, CHAT, PRACTICE, PROGRESS, SETTINGS, NOTES, NOTE, MEMORY, REPORTS, SESSION, FITNESS }
+private enum class Screen { HOME, CALL, REPORT, CHAT, PRACTICE, PROGRESS, SETTINGS, NOTES, NOTE, MEMORY, REPORTS, SESSION, FITNESS,
+    LOGIN, ENGLISH, OFFICE, RESEARCH, AGENT, GOLD, ADVICE, NOTESMEM }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openRequest = intent?.getStringExtra("open")
+        com.friday.tutor.agent.Agent.schedule(applicationContext)
         setContent { FridayTheme { App() } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("open")?.let { openRequest = it; openTick.intValue++ }
     }
 
     override fun onResume() { super.onResume(); CloudSync.request(this, 1) }
     override fun onPause() { super.onPause(); CloudSync.request(this, 0) }
 }
 
+private var openRequest: String? = null
+private val openTick = androidx.compose.runtime.mutableIntStateOf(0)
+
 @Composable
 private fun App() {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     val scope = rememberCoroutineScope()
-    var screen by remember { mutableStateOf(if (prefs.apiKey.isBlank()) Screen.SETTINGS else Screen.HOME) }
+    val loginSkipped = remember { ctx.getSharedPreferences("friday_cloud_ui", 0) }
+    var screen by remember { mutableStateOf(when {
+        !com.friday.tutor.cloud.Firebase.loggedIn(ctx) && !loginSkipped.getBoolean("skip", false) -> Screen.LOGIN
+        prefs.apiKey.isBlank() -> Screen.SETTINGS
+        openRequest == "inbox" -> Screen.AGENT
+        else -> Screen.HOME }) }
+    var agentTab by remember { mutableStateOf("inbox") }
+    var chatTitle by remember { mutableStateOf("Ask Friday") }
+    var chatExtra by remember { mutableStateOf("") }
+    var chatBack by remember { mutableStateOf(Screen.HOME) }
+    var officeKind by remember { mutableStateOf<String?>(null) }
+    var researchMode by remember { mutableStateOf("general") }
+    val ot = openTick.intValue
+    LaunchedEffect(ot) { if (ot > 0 && openRequest == "inbox") { agentTab = "inbox"; screen = Screen.AGENT; openRequest = null } }
     var profile by remember { mutableStateOf(ProfileStore.load(ctx)) }
     var call by remember { mutableStateOf<CallSession?>(null) }
     var report by remember { mutableStateOf(ReportState(loading = false)) }
@@ -179,6 +202,10 @@ private fun App() {
             Screen.SETTINGS -> if (prefs.apiKey.isNotBlank()) home()
             Screen.NOTE -> screen = Screen.NOTES
             Screen.SESSION -> screen = Screen.REPORTS
+            Screen.LOGIN -> {}
+            Screen.CHAT -> { if (chatBack == Screen.HOME) home() else screen = chatBack }
+            Screen.PRACTICE, Screen.PROGRESS, Screen.REPORTS -> screen = Screen.ENGLISH
+            Screen.NOTES, Screen.MEMORY -> screen = Screen.NOTESMEM
             else -> home()
         }
     }
@@ -186,59 +213,84 @@ private fun App() {
     Box(Modifier.fillMaxSize().background(Bg)) {
         when (screen) {
             Screen.HOME -> {
-                val tasks = remember(refresh) { TaskStore.all(ctx).count { !it.done } }
                 val notes = remember(refresh) { NotesStore.all(ctx).size }
-                HomeScreen(
-                    profile, prefs.avatarPath, language, tasks, notes,
-                    HomeActions(
-                        onVoice = { requestCall(false) },
-                        onVideo = { requestCall(true) },
-                        onChat = { if (prefs.apiKey.isBlank()) screen = Screen.SETTINGS else { chatSeed = null; screen = Screen.CHAT } },
-                        onNotes = { screen = Screen.NOTES },
-                        onMemory = { screen = Screen.MEMORY },
-                        onReports = { screen = Screen.REPORTS },
-                        onPractice = {
-                            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                                practiceOnlyRequest = true
-                                permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-                            }
-                            screen = Screen.PRACTICE
-                        },
-                        onFitness = { screen = Screen.FITNESS },
-                        onGold = {
-                            if (prefs.apiKey.isBlank()) screen = Screen.SETTINGS
-                            else { chatSeed = "Metal Guardian: gold market ka abhi kya haal hai? Mera trade aur signals bhi dekh kar samjhao."; screen = Screen.CHAT }
-                        },
-                        onProgress = { screen = Screen.PROGRESS },
-                        onSettings = { screen = Screen.SETTINGS },
-                        onLanguage = { language = it; prefs.language = it },
-                    )
-                )
+                val inboxNew = remember(refresh) { com.friday.tutor.agent.AgentStore.unread(ctx) }
+                val agentTasks = remember(refresh) { com.friday.tutor.agent.AgentStore.tasks(ctx).count { it.active } }
+                val jobs = remember(refresh) { com.friday.tutor.office.OfficeStore.jobs(ctx).size }
+                val todo = remember(refresh) { TaskStore.all(ctx).count { !it.done } }
+                fun chat(seed: String?, title: String = "Ask Friday", extra: String = "") {
+                    if (prefs.apiKey.isBlank()) { screen = Screen.SETTINGS; return }
+                    chatSeed = seed; chatTitle = title; chatExtra = extra; chatBack = Screen.HOME; screen = Screen.CHAT
+                }
+                fun office(k: String?) { officeKind = k; screen = Screen.OFFICE }
+                fun research(m: String) { researchMode = m; screen = Screen.RESEARCH }
+                fun agent(t: String) { agentTab = t; screen = Screen.AGENT }
+                HubScreen(profile, prefs.avatarPath, inboxNew, com.friday.tutor.cloud.Firebase.loggedIn(ctx),
+                    onVoice = { requestCall(false) }, onVideo = { requestCall(true) }, onAsk = { chat(null) },
+                    onInbox = { agent("inbox") }, onSettings = { screen = Screen.SETTINGS },
+                    domains = listOf(
+                        Domain("🗣", "English", "${profile.sessions.size} sessions · call, practice", Pink, { screen = Screen.ENGLISH },
+                            listOf("📞 Voice call" to { requestCall(false) }, "🎥 Video call" to { requestCall(true) }, "📈 Progress" to { screen = Screen.PROGRESS }, "🗂 Reports" to { screen = Screen.REPORTS })),
+                        Domain("📊", "Office", "Word · Excel · PPT · $jobs files", Green, { office(null) },
+                            listOf("📘 Word report banao" to { office("word") }, "📗 Excel banao" to { office("excel") }, "📙 PowerPoint banao" to { office("ppt") }, "📥 File upload karo" to { office(null) })),
+                        Domain("🔬", "Research", "Web · studies · trials", Violet, { research("general") },
+                            listOf("🌐 Web research" to { research("general") }, "🧪 Medical & studies" to { research("medical") }, "🧭 Deep research" to { research("deep") })),
+                        Domain("📥", "Tasks & Inbox", if (inboxNew > 0) "$inboxNew naye updates · $agentTasks tasks" else "$agentTasks tasks · $todo to-do", Amber, { agent("inbox") },
+                            listOf("📥 Inbox" to { agent("inbox") }, "🤖 Friday ko kaam do" to { agent("tasks") }, "✅ To-do" to { agent("todo") })),
+                        Domain("🥇", "Gold", "Metal Guardian · market, trade", Amber, { screen = Screen.GOLD },
+                            listOf("📊 Market abhi" to { chat("Metal Guardian: gold market ka abhi kya haal hai? Robot ka analysis, news aur risk samjhao.", "🥇 Gold") },
+                                   "📌 Mera trade" to { chat("Metal Guardian: mera open trade aur signals dekh kar sachcha feedback do.", "🥇 Gold") })),
+                        Domain("💪", "Health", "Diet · fitness", Green, { screen = Screen.FITNESS },
+                            listOf("💪 Fitness kholein" to { screen = Screen.FITNESS }, "🥗 Diet mashwara" to { chat("Meri diet aur fitness ke liye sachcha mashwara do.", "💪 Health") })),
+                        Domain("📝", "Notes & Memory", "$notes notes · $todo to-do", Pink, { screen = Screen.NOTESMEM },
+                            listOf("📝 Notes" to { screen = Screen.NOTES }, "🧠 Memory" to { screen = Screen.MEMORY }, "✅ To-do" to { agent("todo") })),
+                        Domain("🧭", "Mashwara", "Har field · sachcha feedback", Violet, { screen = Screen.ADVICE },
+                            listOf("💼 Career" to { chat("[Career mashwara] ", "🧭 Mashwara", ADVICE) }, "📈 Business" to { chat("[Business mashwara] ", "🧭 Mashwara", ADVICE) }, "💰 Paisa" to { chat("[Paisa mashwara] ", "🧭 Mashwara", ADVICE) })),
+                    ))
             }
+            Screen.LOGIN -> LoginScreen(prefs.avatarPath, onDone = { screen = if (prefs.apiKey.isBlank()) Screen.SETTINGS else Screen.HOME; refresh++ },
+                onSkip = { loginSkipped.edit().putBoolean("skip", true).apply(); screen = if (prefs.apiKey.isBlank()) Screen.SETTINGS else Screen.HOME })
+            Screen.ENGLISH -> EnglishWindow(profile, language, onBack = { home() }, onVoice = { requestCall(false) }, onVideo = { requestCall(true) },
+                onPractice = {
+                    if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        practiceOnlyRequest = true; permLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                    }
+                    screen = Screen.PRACTICE
+                }, onProgress = { screen = Screen.PROGRESS }, onReports = { screen = Screen.REPORTS }, onLanguage = { language = it; prefs.language = it })
+            Screen.OFFICE -> OfficeScreen(onBack = { home() }, seedKind = officeKind)
+            Screen.RESEARCH -> ResearchScreen(onBack = { home() }, seedMode = researchMode, onOpenOffice = { officeKind = "ppt"; screen = Screen.OFFICE })
+            Screen.AGENT -> AgentScreen(onBack = { home() }, startTab = agentTab)
+            Screen.GOLD -> GoldWindow(onBack = { home() }) { seed -> if (prefs.apiKey.isBlank()) screen = Screen.SETTINGS else { chatSeed = seed; chatTitle = "🥇 Gold"; chatExtra = ""; chatBack = Screen.GOLD; screen = Screen.CHAT } }
+            Screen.ADVICE -> AdviceWindow(onBack = { home() }) { seed -> if (prefs.apiKey.isBlank()) screen = Screen.SETTINGS else { chatSeed = seed; chatTitle = "🧭 Mashwara"; chatExtra = ADVICE; chatBack = Screen.ADVICE; screen = Screen.CHAT } }
+            Screen.NOTESMEM -> NotesMemoryWindow(remember(refresh) { NotesStore.all(ctx).size }, onBack = { home() }, onNotes = { screen = Screen.NOTES }, onMemory = { screen = Screen.MEMORY },
+                onTodo = { agentTab = "todo"; screen = Screen.AGENT })
             Screen.CALL -> call?.let { CallScreen(it, prefs, onHangUp = { hangUp() }) } ?: home()
             Screen.REPORT -> ReportScreen(report, onPractice = { screen = Screen.PRACTICE }, onDone = { home() })
             Screen.CHAT -> ChatScreen(
                 initialMessage = chatSeed,
-                onBack = { home() },
+                onBack = { if (chatBack == Screen.HOME) home() else screen = chatBack },
                 onFeedback = { lines -> analyse(lines, 0, "Chat") },
+                title = chatTitle, extraSystem = chatExtra,
             )
-            Screen.PRACTICE -> PracticeScreen(onBack = { home() })
-            Screen.PROGRESS -> ProgressScreen(onBack = { home() })
+            Screen.PRACTICE -> PracticeScreen(onBack = { screen = Screen.ENGLISH })
+            Screen.PROGRESS -> ProgressScreen(onBack = { screen = Screen.ENGLISH })
             Screen.SETTINGS -> SettingsScreen(firstRun = prefs.apiKey.isBlank()) { language = prefs.language; home() }
-            Screen.NOTES -> NotesScreen(onBack = { home() }, onOpen = { noteId = it; screen = Screen.NOTE })
+            Screen.NOTES -> NotesScreen(onBack = { screen = Screen.NOTESMEM }, onOpen = { noteId = it; screen = Screen.NOTE })
             Screen.NOTE -> NoteDetailScreen(noteId, onBack = { screen = Screen.NOTES })
-            Screen.MEMORY -> MemoryScreen(onBack = { home() })
-            Screen.REPORTS -> ReportsScreen(onBack = { home() }, onOpen = { openSession(it) })
+            Screen.MEMORY -> MemoryScreen(onBack = { screen = Screen.NOTESMEM })
+            Screen.REPORTS -> ReportsScreen(onBack = { screen = Screen.ENGLISH }, onOpen = { openSession(it) })
             Screen.SESSION -> SessionDetailScreen(
                 sessionId, report,
                 SessionStore.load(ctx, sessionId)?.lines ?: emptyList(),
                 onBack = { screen = Screen.REPORTS },
                 onPractice = { screen = Screen.PRACTICE },
             )
-            Screen.FITNESS -> FitnessScreen(onBack = { home() }, onAskFriday = { msg -> chatSeed = msg; screen = Screen.CHAT })
+            Screen.FITNESS -> FitnessScreen(onBack = { home() }, onAskFriday = { msg -> chatSeed = msg; chatTitle = "💪 Health"; chatExtra = ""; chatBack = Screen.FITNESS; screen = Screen.CHAT })
         }
     }
 }
+
+private const val ADVICE = "\n\nADVISOR MODE: The user wants real advice. Be a frank expert: first understand the situation (ask 1 question only if essential), then give the honest assessment — what they are doing wrong, the real risks, 2-3 options with pros/cons and numbers where possible, and your clear recommendation with reasons. Search the web for current facts (rates, laws, prices). No flattery, no vague 'it depends' without saying on what."
 
 /** Set when we only ask for the microphone for practice mode (not to start a call). */
 private var practiceOnlyRequest = false

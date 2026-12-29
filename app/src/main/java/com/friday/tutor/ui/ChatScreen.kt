@@ -68,7 +68,7 @@ import java.io.ByteArrayOutputStream
 
 /** "Ask Friday": chat with photos, web search with sources, deep research, save/export answers. */
 @Composable
-fun ChatScreen(initialMessage: String?, onBack: () -> Unit, onFeedback: (List<Line>) -> Unit) {
+fun ChatScreen(initialMessage: String?, onBack: () -> Unit, onFeedback: (List<Line>) -> Unit, title: String = "Ask Friday", extraSystem: String = "") {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     val messages = remember { mutableStateListOf<ChatMsg>() }
@@ -110,7 +110,7 @@ fun ChatScreen(initialMessage: String?, onBack: () -> Unit, onFeedback: (List<Li
                         val history = listOf(opener) + messages.takeLast(30)
                         val lastUser = messages.lastOrNull { it.fromUser }?.text.orEmpty()
                         val mg = try { MetalGuardian.contextFor(ctx, lastUser) } catch (e: Exception) { "" }
-                        val system = Prompts.chat(ctx, profile, prefs, prefs.searchEnabled) + if (mg.isBlank()) "" else
+                        val system = Prompts.chat(ctx, profile, prefs, prefs.searchEnabled) + extraSystem + if (mg.isBlank()) "" else
                             "\n\nLIVE DATA FROM METAL GUARDIAN (the user's own gold app; fetched just now; read-only — you cannot place trades or change its settings)\n" +
                             mg + "\nUse this data in your answer and say how fresh it is. Tested win-rates and signals are past results, never a guarantee; mention the real risks honestly and leave the decision to the user."
                         val r = GeminiText.generateSmart(prefs.apiKey, SessionProcessor.textModels(prefs),
@@ -145,7 +145,7 @@ fun ChatScreen(initialMessage: String?, onBack: () -> Unit, onFeedback: (List<Li
     LaunchedEffect(messages.size, busy) { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1 + if (busy) 1 else 0) }
 
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-        TopBar("Ask Friday", onBack) {
+        TopBar(title, onBack) {
             TextButton(onClick = {
                 onFeedback(messages.map { Line(it.fromUser, it.text) })
             }, enabled = messages.count { it.fromUser } >= 2) { Text("Save & report") }

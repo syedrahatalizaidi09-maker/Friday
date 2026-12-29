@@ -12,8 +12,8 @@ android {
         applicationId = "com.friday.tutor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.2"
+        versionCode = 5
+        versionName = "3.0"
     }
 
     signingConfigs {
@@ -67,6 +67,9 @@ dependencies {
 
     // WebSocket + HTTP for Gemini
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // background tasks (Friday works on assigned tasks by herself)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Camera for video calls
     val camerax = "1.4.1"

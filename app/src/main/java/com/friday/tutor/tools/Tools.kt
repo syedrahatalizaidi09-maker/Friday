@@ -32,7 +32,7 @@ object Tools {
     fun declarations(): JSONArray = JSONArray().apply {
         put(fn("save_memory",
             "Save an important long-term fact about the user so you remember it in future conversations: personal details, preferences, goals, projects and their progress, decisions, instructions about how to behave, follow-ups, English weaknesses, health/fitness data. Save in English, one clear sentence. Call it quietly; don't announce every save.",
-            mapOf("category" to "One of: About me, Preferences, Goals, Projects, Decisions & instructions, Follow-ups, English learning, Health & fitness, Other",
+            mapOf("category" to "One of: About me, Preferences, Goals, Projects, Decisions & instructions, Follow-ups, English learning, Health & fitness, Knowledge, Work style, Other",
                 "text" to "The fact to remember, one clear sentence")))
         put(fn("search_memory",
             "Search your long-term memory, past conversation summaries/transcripts and saved notes when the user refers to something from before (e.g. 'remember what we discussed about...', a project, a person) that is not already in your context.",

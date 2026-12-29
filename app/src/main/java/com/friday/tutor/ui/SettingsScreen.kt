@@ -114,6 +114,7 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
                 }) { Text("Get a free key at aistudio.google.com/apikey") }
             }
             AccountCard()
+            DataCard()
             SectionCard("Language") {
                 Row {
                     Option("Urdu + English", language == "mixed") { language = "mixed" }

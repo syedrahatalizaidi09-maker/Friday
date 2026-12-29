@@ -9,14 +9,34 @@ sealed class Block {
     data class Heading(val text: String, val level: Int) : Block()
     data class Bullet(val text: String) : Block()
     data class Para(val text: String) : Block()
+    data class Table(val rows: List<List<String>>) : Block()
     object Space : Block()
 }
 
 object Markdown {
-    fun parse(md: String): List<Block> = md.lines().map { raw ->
+    private fun cells(t: String) = t.trim().trim('|').split('|').map { clean(it.trim()) }
+    private fun isSep(t: String) = t.trim().matches(Regex("\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?"))
+
+    fun parse(md: String): List<Block> {
+        val out = mutableListOf<Block>()
+        val lines = md.lines()
+        var i = 0
+        while (i < lines.size) {
+            val t = lines[i].trim()
+            if (t.startsWith("|") && t.count { it == '|' } >= 2) {
+                val rows = mutableListOf<List<String>>()
+                while (i < lines.size && lines[i].trim().startsWith("|")) { val x = lines[i].trim(); if (!isSep(x)) rows += cells(x); i++ }
+                out += Block.Table(rows); continue
+            }
+            out += line(lines[i]); i++
+        }
+        return out
+    }
+
+    private fun line(raw: String): Block {
         val l = raw.trimEnd()
         val t = l.trim()
-        when {
+        return when {
             t.isEmpty() -> Block.Space
             t.startsWith("### ") -> Block.Heading(clean(t.removePrefix("### ")), 3)
             t.startsWith("## ") -> Block.Heading(clean(t.removePrefix("## ")), 2)
@@ -40,6 +60,7 @@ object Markdown {
             is Block.Heading -> it.text.uppercase()
             is Block.Bullet -> "• ${it.text}"
             is Block.Para -> it.text
+            is Block.Table -> it.rows.joinToString("\n") { r -> r.joinToString(" | ") }
             Block.Space -> ""
         }
     }
@@ -66,6 +87,31 @@ object DocxWriter {
         return "<w:p>$pPr<w:r>$rPr<w:t xml:space=\"preserve\">${esc(body)}</w:t></w:r></w:p>"
     }
 
+    private fun table(rows: List<List<String>>): String {
+        if (rows.isEmpty()) return ""
+        val n = rows.maxOf { it.size }.coerceAtLeast(1)
+        val w = 9638 / n
+        val sb = StringBuilder("<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>")
+        for (side in listOf("top", "left", "bottom", "right", "insideH", "insideV")) sb.append("<w:$side w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"B8C2D6\"/>")
+        sb.append("</w:tblBorders><w:tblCellMar><w:left w:w=\"80\" w:type=\"dxa\"/><w:right w:w=\"80\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>")
+        repeat(n) { sb.append("<w:gridCol w:w=\"$w\"/>") }
+        sb.append("</w:tblGrid>")
+        rows.forEachIndexed { ri, r ->
+            sb.append("<w:tr>")
+            for (c in 0 until n) {
+                val head = ri == 0
+                val txt = r.getOrNull(c) ?: ""
+                val num = txt.replace(Regex("[,%Rs$ +\\-]"), "").toDoubleOrNull() != null
+                sb.append("<w:tc><w:tcPr><w:tcW w:w=\"$w\" w:type=\"dxa\"/>")
+                if (head) sb.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"1F3A5F\"/>") else if (ri % 2 == 0) sb.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EEF2F8\"/>")
+                sb.append("</w:tcPr><w:p><w:pPr><w:spacing w:before=\"40\" w:after=\"40\"/>${if (num && !head) "<w:jc w:val=\"right\"/>" else ""}</w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Arial\"/>${if (head) "<w:b/><w:color w:val=\"FFFFFF\"/>" else ""}<w:sz w:val=\"20\"/></w:rPr><w:t xml:space=\"preserve\">${esc(txt)}</w:t></w:r></w:p></w:tc>")
+            }
+            sb.append("</w:tr>")
+        }
+        sb.append("</w:tbl><w:p/>")
+        return sb.toString()
+    }
+
     fun build(title: String, md: String): ByteArray {
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
@@ -76,6 +122,7 @@ object DocxWriter {
                 is Block.Heading -> para(b.text, when (b.level) { 1 -> 32; 2 -> 28; else -> 24 }, true, color = "333333")
                 is Block.Bullet -> para(b.text, 22, false, bullet = true)
                 is Block.Para -> para(b.text, 22, false)
+                is Block.Table -> table(b.rows)
                 Block.Space -> "<w:p/>"
             })
         }

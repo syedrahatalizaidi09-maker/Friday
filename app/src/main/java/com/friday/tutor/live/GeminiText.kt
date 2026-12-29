@@ -14,6 +14,8 @@ data class ChatMsg(
     val text: String,
     val imageJpeg: ByteArray? = null,
     val sources: List<Pair<String, String>> = emptyList(),   // title, url
+    val fileBytes: ByteArray? = null,      // e.g. a PDF sent to Gemini as it is
+    val fileMime: String? = null,
 )
 
 data class GenResult(val text: String, val sources: List<Pair<String, String>>)
@@ -49,7 +51,11 @@ object GeminiText {
                 parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg")
                     .put("data", android.util.Base64.encodeToString(m.imageJpeg, android.util.Base64.NO_WRAP))))
             }
-            parts.put(JSONObject().put("text", m.text.ifBlank { "(photo)" }))
+            if (m.fileBytes != null && m.fileMime != null) {
+                parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", m.fileMime)
+                    .put("data", android.util.Base64.encodeToString(m.fileBytes, android.util.Base64.NO_WRAP))))
+            }
+            parts.put(JSONObject().put("text", m.text.ifBlank { "(file)" }))
             contents.put(JSONObject().put("role", if (m.fromUser) "user" else "model").put("parts", parts))
         }
         val body = JSONObject()

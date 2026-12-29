@@ -87,6 +87,7 @@ object Exporter {
                 is Block.Heading -> draw(b.text, paint(when (b.level) { 1 -> 16f; 2 -> 14f; else -> 12.5f }, true), after = 6f)
                 is Block.Bullet -> draw("•  " + b.text, paint(11f, false), indent = 10f, after = 3f)
                 is Block.Para -> draw(b.text, paint(11f, false), after = 5f)
+                is Block.Table -> b.rows.forEachIndexed { ri, r -> draw(r.joinToString("   |   "), paint(10f, ri == 0), after = 3f) }
                 Block.Space -> y += 6f
             }
         }
